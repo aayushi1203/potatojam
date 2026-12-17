@@ -1,0 +1,101 @@
+# Frontend CI/CD: lints and builds on every PR, deploys to S3 + CloudFront on merge to main.
+# Assumes the frontend code (the Vite + React app) lives in a "frontend/" folder in the repo.
+# The frontend is hosted in a different AWS account from the backend, so it has its own keys.
+# Repo secrets needed: FRONTEND_AWS_ACCESS_KEY_ID, FRONTEND_AWS_SECRET_ACCESS_KEY
+# Repo variables needed:
+#   FRONTEND_BUCKET, CLOUDFRONT_DISTRIBUTION_ID   (where the site is deployed)
+#   VITE_API_URL, VITE_AWS_REGION, VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID   (the app's settings)
+name: Frontend
+
+on:
+  pull_request:
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
+
+defaults:
+  run:
+    working-directory: frontend
+
+# The app's settings come from repo variables instead of a committed .env file.
+# Both jobs can read these
+env:
+  VITE_API_URL: ${{ vars.VITE_API_URL }}
+  VITE_AWS_REGION: ${{ vars.VITE_AWS_REGION }}
+  VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
+  VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
+
+jobs:
+  # Runs on every PR and every push: if the code doesn't lint or build, nothing gets deployed
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+
+      # A missing or misspelled repo variable would quietly be empty and break sign-in on the live site,
+      # so we stop here with a clear message instead
+      - name: Check the app's settings are all set
+        run: |
+          for name in VITE_API_URL VITE_AWS_REGION VITE_COGNITO_USER_POOL_ID VITE_COGNITO_CLIENT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The repo variable $name is missing or empty. Add it under Settings > Secrets and variables > Actions > Variables."
+              exit 1
+            fi
+          done
+
+      - run: npm run lint
+      - run: npm run build
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+
+      # Vite reads the VITE_ settings from the env section at the top while it builds
+      - run: npm run build
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.FRONTEND_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.FRONTEND_AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      # The files in assets/ have a unique hash in their names (like index-a1b2c3.js) that changes
+      # whenever the code changes, so browsers can cache them for a year.
+      # We upload them first so they're already there when the new index.html points to them
+      - name: Upload assets (cached for a year)
+        run: >
+          aws s3 sync dist/assets s3://${{ vars.FRONTEND_BUCKET }}/assets
+          --delete
+          --cache-control "public,max-age=31536000,immutable"
+
+      # index.html and the icons keep the same names on every deploy, so browsers have to check
+      # for a new version every time. Otherwise people would keep seeing the old site
+      - name: Upload index.html and icons (always checked for updates)
+        run: >
+          aws s3 sync dist s3://${{ vars.FRONTEND_BUCKET }}
+          --delete
+          --exclude "assets/*"
+          --cache-control "no-cache"
+
+      # CloudFront keeps its own copies of the files, so we tell it to drop them and fetch the new ones
+      - name: Clear the CloudFront cache
+        run: >
+          aws cloudfront create-invalidation
+          --distribution-id ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+          --paths "/*"

@@ -1,0 +1,312 @@
+/* PotatoJam styles.
+   The colors: deep aubergine for text, a pale lavender page, berry "jam" for things that are
+   playing or recording, and potato gold for replay */
+:root {
+  --ink: #2a1840;
+  --muted: #6f6085;
+  --paper: #f4f0fa;
+  --surface: #ffffff;
+  --line: #e2daee;
+  --jam: #d3245f;
+  --jam-soft: #fbe3ec;
+  --potato: #f0b648;
+  --potato-soft: #fdf1d6;
+
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+
+h1, h2 { font-family: var(--display); margin: 0; }
+h2 { font-size: 1.15rem; font-weight: 800; }
+
+button, select, input { font: inherit; color: inherit; }
+
+button {
+  border: 1.5px solid var(--ink);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 0.45rem 1rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--paper); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+select, input {
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 0.35rem 0.5rem;
+}
+
+/* A clear outline when moving around with the keyboard */
+:focus-visible { outline: 3px solid var(--jam); outline-offset: 2px; }
+
+/* ---------- page layout ---------- */
+
+.app { max-width: 1120px; margin: 0 auto; padding: 1.25rem 1.25rem 3rem; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+/* The logo image is sized to the text so it scales with it */
+.logo-icon { height: 1.1em; width: auto; }
+.topbar label { color: var(--muted); }
+.topbar select { margin-left: 0.4rem; color: var(--ink); }
+
+/* The camera on the left and the "now playing" + recorder column on the right */
+.jam-area {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  padding: 1rem 1.25rem;
+}
+
+/* ---------- camera ---------- */
+
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--ink);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.stage video, .stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Mirrored so moving your right hand moves the hand on the right side, like a mirror */
+  transform: scaleX(-1);
+}
+
+/* The big start button that sits on the dark stage before the camera is on */
+.stage-start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  color: var(--paper);
+  text-align: center;
+  padding: 1rem;
+}
+.stage-start button {
+  background: var(--potato);
+  border-color: var(--potato);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 1.1rem;
+  padding: 0.7rem 1.6rem;
+}
+.stage-start button:hover:not(:disabled) { background: #f5c66c; }
+.stage-start p { margin: 0; max-width: 32ch; opacity: 0.8; }
+
+.camera-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ---------- now playing ---------- */
+
+.now-playing { text-align: center; padding: 1.5rem 1rem; }
+.now-playing .chord {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(3.5rem, 9vw, 6rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--jam);
+  min-height: 1em;
+}
+.now-playing .chord.idle { color: var(--line); }
+.now-playing .gesture-name { color: var(--muted); margin-top: 0.4rem; }
+
+.side { display: grid; gap: 1.25rem; }
+
+/* ---------- recorder ---------- */
+
+.recorder-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
+.record-btn { border-color: var(--jam); color: var(--jam); font-weight: 700; }
+.record-btn.on { background: var(--jam); color: var(--surface); }
+.record-btn.on:hover { background: #b81d51; }
+.replay-btn { border-color: #c98f1f; font-weight: 700; }
+.replay-btn.on { background: var(--potato); border-color: var(--potato); }
+
+/* The dot in front of "Recording" blinks so it's obvious the mic is "on" */
+.rec-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: var(--jam);
+  margin-right: 0.4em;
+  animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+.recorder-summary { color: var(--muted); margin: 0; }
+.event-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  border-top: 1.5px solid var(--line);
+}
+.event-list li {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr auto;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.event-list .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.event-list .held { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- gesture pads ---------- */
+
+.pads-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 2rem 0 0.75rem;
+}
+.pads-header .actions { display: flex; gap: 0.5rem; }
+
+.pads {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+}
+
+.pad {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+}
+.pad .emoji { font-size: 1.8rem; line-height: 1; }
+.pad .label { color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
+.pad .pad-chord {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.7rem;
+  line-height: 1.1;
+  margin-top: 0.25rem;
+  word-break: break-word;
+}
+
+/* Edit mode: the controls for choosing what the pad plays */
+.pad-edit { display: grid; gap: 0.4rem; margin-top: 0.6rem; }
+.pad-edit select, .pad-edit input { width: 100%; }
+.pad-edit .error { color: var(--jam); font-size: 0.8rem; }
+.pad-edit button { justify-self: start; padding: 0.25rem 0.8rem; font-size: 0.9rem; }
+
+/* ---------- smaller screens ---------- */
+
+@media (max-width: 860px) {
+  .jam-area { grid-template-columns: 1fr; }
+  .pads { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* People who turn off animations in their system settings get no blinking */
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot { animation: none; }
+}
+
+/* ---------- buttons used across the page ---------- */
+
+/* The main action in a group, filled in so it stands out */
+button.primary { background: var(--ink); border-color: var(--ink); color: var(--surface); font-weight: 700; }
+button.primary:hover:not(:disabled) { background: #3e2a58; }
+
+/* A quiet button that looks like a link, for secondary actions */
+.text-btn { border: none; background: none; padding: 0.25rem 0.4rem; text-decoration: underline; text-underline-offset: 3px; }
+.text-btn:hover:not(:disabled) { background: none; color: var(--jam); }
+.text-btn.danger { color: var(--jam); }
+
+.hint { color: var(--muted); font-size: 0.9rem; }
+
+/* ---------- account and sign-in ---------- */
+
+.topbar-right { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.account { display: flex; align-items: center; gap: 0.5rem; }
+
+/* The dimmed background behind the sign-in form */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(42, 24, 64, 0.45);
+}
+.login { width: 100%; max-width: 420px; }
+.login-head { display: flex; justify-content: space-between; align-items: center; }
+.login .hint { margin: 0.25rem 0 0.75rem; }
+.login form { display: grid; gap: 0.6rem; }
+.login label { display: grid; gap: 0.2rem; font-size: 0.9rem; color: var(--muted); }
+.login input { width: 100%; color: var(--ink); }
+.login .message { margin: 0; color: var(--ink); }
+.login-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.25rem; }
+
+/* ---------- saving ---------- */
+
+.save-row { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+.save-row input { flex: 1; min-width: 0; }
+
+.saved-list { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.saved-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--line);
+}
+.saved-info { display: grid; min-width: 0; }
+.saved-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-actions { display: flex; gap: 0.25rem; flex-shrink: 0; }
+.saved-actions button { padding: 0.3rem 0.8rem; }
+
+.pads-header .actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
