@@ -1,0 +1,204 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: PotatoJam backend - HTTP API + Cognito JWT auth + Lambda + DynamoDB + CloudWatch
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: Frontend origin for CORS. Use "*" while developing, then the CloudFront URL (e.g. https://d123.cloudfront.net).
+  ExistingUserPoolId:
+    Type: String
+    Default: ""
+    Description: Leave empty to create a new Cognito user pool. Fill in if a teammate already created one.
+  ExistingUserPoolClientId:
+    Type: String
+    Default: ""
+    Description: App client ID of the existing user pool (only used with ExistingUserPoolId).
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for Lambda error alarms. Leave empty for no email.
+
+Conditions:
+  CreateUserPool: !Equals [!Ref ExistingUserPoolId, ""]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 10
+
+Resources:
+  # ---------- Auth ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: CreateUserPool
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CreateUserPool
+    Properties:
+      ClientName: !Sub ${AWS::StackName}-web
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ---------- Data ----------
+  CompositionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: compositionId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: compositionId, KeyType: RANGE }
+
+  MappingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+
+  # ---------- API ----------
+  ApiAccessLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowHeaders: [Authorization, Content-Type]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub
+                - https://cognito-idp.${AWS::Region}.amazonaws.com/${PoolId}
+                - PoolId: !If [CreateUserPool, !Ref UserPool, !Ref ExistingUserPoolId]
+              audience:
+                - !If [CreateUserPool, !Ref UserPoolClient, !Ref ExistingUserPoolClientId]
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogs.Arn
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","latencyMs":"$context.responseLatency","error":"$context.error.message","authError":"$context.authorizer.error"}'
+
+  # ---------- Functions ----------
+  CompositionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/compositions/
+      Handler: app.handler
+      Environment:
+        Variables:
+          COMPOSITIONS_TABLE: !Ref CompositionsTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref CompositionsTable }
+      Events:
+        Create: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: POST, Path: /compositions } }
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: /compositions } }
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: "/compositions/{id}" } }
+        Delete: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: DELETE, Path: "/compositions/{id}" } }
+
+  MappingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/mappings/
+      Handler: app.handler
+      Environment:
+        Variables:
+          MAPPINGS_TABLE: !Ref MappingsTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref MappingsTable }
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: /mappings } }
+        Put: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: PUT, Path: /mappings } }
+
+  CompositionsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${CompositionsFunction}
+      RetentionInDays: 14
+
+  MappingsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${MappingsFunction}
+      RetentionInDays: 14
+
+  # ---------- Monitoring ----------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Properties:
+      Subscription:
+        - Endpoint: !Ref AlertEmail
+          Protocol: email
+
+  CompositionsErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: PotatoJam compositions Lambda is throwing errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref CompositionsFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlertEmail, [!Ref AlertTopic], !Ref AWS::NoValue]
+
+  MappingsErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: PotatoJam mappings Lambda is throwing errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref MappingsFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlertEmail, [!Ref AlertTopic], !Ref AWS::NoValue]
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for the frontend
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
+  UserPoolId:
+    Value: !If [CreateUserPool, !Ref UserPool, !Ref ExistingUserPoolId]
+  UserPoolClientId:
+    Value: !If [CreateUserPool, !Ref UserPoolClient, !Ref ExistingUserPoolClientId]
+  Region:
+    Value: !Ref AWS::Region
